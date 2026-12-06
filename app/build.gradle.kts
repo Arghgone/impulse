@@ -49,5 +49,5 @@ android {
 }
 
 dependencies {
-    implementation("org.tensorflow:tensorflow-lite:2.14.0")
+    implementation("org.tensorflow:tensorflow-lite:2.17.0")
 }
