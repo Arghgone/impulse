@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Test-phase monitor: no device owner, no locking. Logs scores and keeps review screenshots. -->
+    <application
+        android:label="DNS Monitor"
+        android:allowBackup="false">
+
+        <service
+            android:name=".ScreenWatchService"
+            android:exported="false"
+            android:label="@string/service_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_config" />
+        </service>
+
+        <!-- Laptop-only test controls, checked by caller uid inside the provider. -->
+        <provider
+            android:name=".ControlProvider"
+            android:authorities="com.dnslock.monitor.control"
+            android:exported="true" />
+
+    </application>
+</manifest>

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="service_label">DNS Monitor (test)</string>
+    <string name="service_desc">Screen safety check that runs entirely on this device. Shows a small reminder text when content looks unsafe. Frames are scored in memory; flagged ones are kept in this app private folder for review. Nothing is sent anywhere.</string>
+</resources>
