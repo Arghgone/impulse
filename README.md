@@ -57,7 +57,7 @@ Custom font: push a font as `font.ttf` into the same folder, then `reload`.
 
 Keys (JSON key = name):
 - Texts: textOverlay, textWarn1, textWarn2, textBlank   (in the file use \n for a new line)
-- Look: opacity (0-1), sizeOverlay / sizeWarn1 / sizeWarn2 (sp), textColor, bgColor, cornerDp, paddingDp, strokeDp (border width, 0 = none),
+- Look: opacity (0-1), sizeOverlay / sizeWarn1 / sizeWarn2 (sp), textColor, bgColor, shadowColor / shadowRadiusDp / shadowPasses / shadowDxDp / shadowDyDp, cornerDp, paddingDp, strokeDp (border width, 0 = none),
   colOverlay / colWarn1 / colWarn2 / colBlank (border colours, only used when strokeDp > 0). Colours are "#RRGGBB" or "#AARRGGBB".
 - Placement: edge (right | left | top | bottom), insetDp (distance in from the edge), posYdp (position along a left/right edge, from the top),
   posXdp (along a top/bottom edge, from the left), textRotation (auto | 0 | 90 | -90), maxLengthDp (longer text is cut with ...),
@@ -76,24 +76,24 @@ Keys (JSON key = name):
 Other commands (`--method`): status, reload, reset (meter 0, lockout cleared), unlock (clear a running lockout),
 pause, resume, simulate.
 
-## 3b. Putting the overlay on top of the side strip (small black text, dots for warnings)
-The overlay is one small view that sits on a screen edge. Text is drawn rotated along the edge (not stacked letters) and the view is
-measured after rotation, so nothing is clipped. Warnings use a drawn dot that you can size and colour; it pulses ("blips") when it appears or changes.
-Typical setup, one command each (they apply at once):
-    set textColor #FF000000        black text
-    set bgColor #00000000          no background box (transparent)
-    set edge right                 which edge your strip is on (right | left | top | bottom)
-    set posYdp 180                 how far down the strip (dp from the top); change until it sits on the strip
-    set insetDp 0                  move in from the edge
-    set sizeOverlay 10             text size (sp); maxLengthDp cuts long text
-    set opacity 0.6
-    set textWarn1 @empty           dot only for warn 1
-    set textWarn2 @empty           dot only for warn 2
-    set dotDp 8                    dot size
-    set blipCount 2                0 = no pulse
-With the phone sideways the overlay is placed again; give it its own spot with landscapeEdge / landscapePosDp.
-Black text is only readable on the light strip. If part of the text sticks out onto a dark app, it disappears there: shorten the text or lower maxLengthDp / sizeOverlay.
-If the strip is drawn above the overlay by the phone, the text hides behind it: tell me and we will try another window type.
+## 3b. Overlay on top of the side strip
+The overlay is one small view on a screen edge. Text is drawn rotated along the edge (not stacked letters), measured after
+rotation so nothing is clipped. Warnings add a dot BESIDE the same text (the text does not change), and the dot pulses ("blip")
+when it appears or changes. White text with a black shadow stays readable on the light strip and on dark or bright apps.
+Settings (one `set` command each, applies at once):
+    set textOverlay Mustafa        the text that stays visible; warn 1 and warn 2 keep it and add a dot (warnKeepsText = true)
+    set edge right                 right | left | top | bottom
+    set posYdp 250                 position along a left/right edge (dp from the top); posXdp along a top/bottom edge
+    set textRotation 90            auto | 0 | 90 | -90
+    set paddingDp 0
+    set insetDp -3                 NEGATIVE slides the drawing toward the edge inside the view (the window itself cannot pass the edge),
+                                   so the text can sit flush. Positive moves it in from the edge.
+    set landscapePosDp 50          position when the phone is sideways (landscapeEdge to change the edge, default same)
+    set textColor #FFFFFFFF
+    set shadowRadiusDp 2.5         0 = no shadow; shadowPasses 1-4 = stronger halo; shadowColor, shadowDxDp, shadowDyDp
+    set dotDp 8                    dot size; dotWarn1 / dotWarn2 true/false; dotColWarn1 / dotColWarn2; blipCount 0 = no pulse
+    set warnKeepsText false        warn 1 / warn 2 use textWarn1 / textWarn2 instead (use `@empty` for a dot only)
+If the phone draws the strip above the overlay, the text hides behind it: tell me and we will try another window type.
 
 ## 4. Test with no adult content
 Fake scores, one per check, no screenshot. Keep the phone unlocked with the screen on:

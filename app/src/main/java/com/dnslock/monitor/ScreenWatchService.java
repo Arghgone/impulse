@@ -349,7 +349,13 @@ public class ScreenWatchService extends AccessibilityService {
         }
         if (rot != 0 && rot != 90 && rot != -90) rot = 0;
 
-        int inset = dp(cfg.insetDp);
+        int inset = dp(Math.max(0f, cfg.insetDp));      // window position: cannot go past the edge
+        int nudge = dp(Math.max(0f, -cfg.insetDp));     // negative inset: slide the drawing toward the edge instead
+        float nudgeX = 0f, nudgeY = 0f;
+        if ("left".equals(edge)) nudgeX = -nudge;
+        else if ("top".equals(edge)) nudgeY = -nudge;
+        else if ("bottom".equals(edge)) nudgeY = nudge;
+        else nudgeX = nudge;
         int a = dp(along);
         int g, x, y;
         switch (edge) {
@@ -365,7 +371,9 @@ public class ScreenWatchService extends AccessibilityService {
 
         float sizePx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sizeSp, getResources().getDisplayMetrics());
         overlay.configure(t, sizePx, cfg.textColor, typeface, dot, dotColor, dp(cfg.dotDp) / 2f, rot,
-                dp(cfg.paddingDp), cfg.bgColor, dp(cfg.cornerDp), border, dp(cfg.strokeDp), dp(cfg.maxLengthDp));
+                dp(cfg.paddingDp), cfg.bgColor, dp(cfg.cornerDp), border, dp(cfg.strokeDp), dp(cfg.maxLengthDp),
+                nudgeX, nudgeY, cfg.shadowColor, dp(cfg.shadowRadiusDp), dp(cfg.shadowDxDp), dp(cfg.shadowDyDp),
+                cfg.shadowPasses);
         overlay.setAlpha(cfg.opacity);
         if (overlayLp.gravity != g || overlayLp.x != x || overlayLp.y != y) {
             overlayLp.gravity = g;
@@ -390,8 +398,10 @@ public class ScreenWatchService extends AccessibilityService {
     private void refreshOverlay() {
         if (overlay == null) return;
         if (overlayOn) {
-            if (level >= 3) showStyled(cfg.textWarn2, cfg.sizeWarn2, cfg.colWarn2, cfg.dotWarn2, cfg.dotColWarn2);
-            else if (level == 2) showStyled(cfg.textWarn1, cfg.sizeWarn1, cfg.colWarn1, cfg.dotWarn1, cfg.dotColWarn1);
+            String t2 = cfg.warnKeepsText || cfg.textWarn2.isEmpty() ? cfg.textOverlay : cfg.textWarn2;
+            String t1 = cfg.warnKeepsText || cfg.textWarn1.isEmpty() ? cfg.textOverlay : cfg.textWarn1;
+            if (level >= 3) showStyled(t2, cfg.sizeWarn2, cfg.colWarn2, cfg.dotWarn2, cfg.dotColWarn2);
+            else if (level == 2) showStyled(t1, cfg.sizeWarn1, cfg.colWarn1, cfg.dotWarn1, cfg.dotColWarn1);
             else showStyled(cfg.textOverlay, cfg.sizeOverlay, cfg.colOverlay, cfg.dotOverlay, cfg.dotColOverlay);
         } else if (failOverlay) {
             showStyled(cfg.textBlank, cfg.sizeOverlay, cfg.colBlank, cfg.dotBlank, cfg.dotColBlank);

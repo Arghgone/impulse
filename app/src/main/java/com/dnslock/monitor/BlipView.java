@@ -26,6 +26,8 @@ final class BlipView extends View {
     private int rotation;      // 0, 90 or -90 (-90 = text reads from bottom to top)
     private float pulse;
     private ValueAnimator anim;
+    private float nudgeX, nudgeY, shadowR, shadowDx, shadowDy;
+    private int shadowPasses = 1;
 
     BlipView(Context c) {
         super(c);
@@ -34,7 +36,9 @@ final class BlipView extends View {
 
     void configure(String t, float textSizePx, int textColor, Typeface tf, boolean dot, int dotColor,
                    float dotRadiusPx, int rotationDeg, float padPx, int bgColor, float cornerPx,
-                   int strokeColor, float strokePx, float maxLenPx) {
+                   int strokeColor, float strokePx, float maxLenPx,
+                   float nudgeXpx, float nudgeYpx, int shadowColor, float shadowRadiusPx,
+                   float shadowDxPx, float shadowDyPx, int passes) {
         textPaint.setTextSize(textSizePx);
         textPaint.setColor(textColor);
         if (tf != null) textPaint.setTypeface(tf);
@@ -48,6 +52,19 @@ final class BlipView extends View {
         pad = padPx;
         corner = cornerPx;
         stroke = strokePx;
+        nudgeX = nudgeXpx;
+        nudgeY = nudgeYpx;
+        shadowR = shadowRadiusPx;
+        shadowDx = shadowDxPx;
+        shadowDy = shadowDyPx;
+        shadowPasses = Math.max(1, passes);
+        if (shadowR > 0f) {
+            textPaint.setShadowLayer(shadowR, shadowDx, shadowDy, shadowColor);
+            dotPaint.setShadowLayer(shadowR, shadowDx, shadowDy, shadowColor);
+        } else {
+            textPaint.clearShadowLayer();
+            dotPaint.clearShadowLayer();
+        }
         float dotRoom = dot ? dotR * 2f * GROW + dotR : 0f;
         text = fit(t == null ? "" : t, maxLenPx > 0 ? maxLenPx - dotRoom : 0f);
         requestLayout();
@@ -78,8 +95,9 @@ final class BlipView extends View {
 
     @Override
     protected void onMeasure(int wSpec, int hSpec) {
-        float cw = contentW() + 2f * pad;
-        float ch = contentH() + 2f * pad;
+        float extra = shadowR > 0f ? shadowR + Math.max(Math.abs(shadowDx), Math.abs(shadowDy)) : 0f;
+        float cw = contentW() + 2f * (pad + extra);
+        float ch = contentH() + 2f * (pad + extra);
         boolean vertical = rotation != 0;
         setMeasuredDimension((int) Math.ceil(vertical ? ch : cw), (int) Math.ceil(vertical ? cw : ch));
     }
@@ -98,7 +116,7 @@ final class BlipView extends View {
         float cw = contentW();
         float ch = contentH();
         canvas.save();
-        canvas.translate(w / 2f, h / 2f);
+        canvas.translate(w / 2f + nudgeX, h / 2f + nudgeY);   // nudge: slide the drawing toward the edge, inside the view
         canvas.rotate(rotation);
         canvas.translate(-cw / 2f, -ch / 2f);
         float x = 0f;
@@ -110,7 +128,8 @@ final class BlipView extends View {
         if (!text.isEmpty()) {
             Paint.FontMetrics fm = textPaint.getFontMetrics();
             float baseline = ch / 2f - (fm.ascent + fm.descent) / 2f;
-            canvas.drawText(text, x, baseline, textPaint);
+            int passes = shadowR > 0f ? shadowPasses : 1;      // several passes make the shadow a stronger halo
+            for (int i = 0; i < passes; i++) canvas.drawText(text, x, baseline, textPaint);
         }
         canvas.restore();
     }
