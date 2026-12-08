@@ -1,0 +1,138 @@
+package com.dnslock.monitor;
+
+import android.animation.ValueAnimator;
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Typeface;
+import android.view.View;
+
+/**
+ * The overlay. Draws one short line of text (optionally turned 90 degrees to run along a screen edge) and/or a small
+ * coloured dot that "blips" when it appears or changes. The view measures itself AFTER rotation, so nothing is clipped.
+ */
+final class BlipView extends View {
+    private static final float GROW = 1.5f;   // room reserved around the dot for the blip pulse
+
+    private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint dotPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint bgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+    private String text = "";
+    private boolean showDot;
+    private float dotR, pad, corner, stroke;
+    private int rotation;      // 0, 90 or -90 (-90 = text reads from bottom to top)
+    private float pulse;
+    private ValueAnimator anim;
+
+    BlipView(Context c) {
+        super(c);
+        strokePaint.setStyle(Paint.Style.STROKE);
+    }
+
+    void configure(String t, float textSizePx, int textColor, Typeface tf, boolean dot, int dotColor,
+                   float dotRadiusPx, int rotationDeg, float padPx, int bgColor, float cornerPx,
+                   int strokeColor, float strokePx, float maxLenPx) {
+        textPaint.setTextSize(textSizePx);
+        textPaint.setColor(textColor);
+        if (tf != null) textPaint.setTypeface(tf);
+        dotPaint.setColor(dotColor);
+        bgPaint.setColor(bgColor);
+        strokePaint.setColor(strokeColor);
+        strokePaint.setStrokeWidth(strokePx);
+        showDot = dot;
+        dotR = dotRadiusPx;
+        rotation = rotationDeg;
+        pad = padPx;
+        corner = cornerPx;
+        stroke = strokePx;
+        float dotRoom = dot ? dotR * 2f * GROW + dotR : 0f;
+        text = fit(t == null ? "" : t, maxLenPx > 0 ? maxLenPx - dotRoom : 0f);
+        requestLayout();
+        invalidate();
+    }
+
+    private String fit(String t, float maxPx) {
+        if (t.isEmpty() || maxPx <= 0f || textPaint.measureText(t) <= maxPx) return t;
+        String ell = "\u2026";
+        int n = t.length();
+        while (n > 1 && textPaint.measureText(t.substring(0, n) + ell) > maxPx) n--;
+        return t.substring(0, n) + ell;
+    }
+
+    private float contentW() {
+        float tw = text.isEmpty() ? 0f : textPaint.measureText(text);
+        float dw = showDot ? dotR * 2f * GROW : 0f;
+        float gap = (showDot && tw > 0f) ? dotR : 0f;
+        return dw + gap + tw;
+    }
+
+    private float contentH() {
+        Paint.FontMetrics fm = textPaint.getFontMetrics();
+        float th = text.isEmpty() ? 0f : (fm.descent - fm.ascent);
+        float dh = showDot ? dotR * 2f * GROW : 0f;
+        return Math.max(th, dh);
+    }
+
+    @Override
+    protected void onMeasure(int wSpec, int hSpec) {
+        float cw = contentW() + 2f * pad;
+        float ch = contentH() + 2f * pad;
+        boolean vertical = rotation != 0;
+        setMeasuredDimension((int) Math.ceil(vertical ? ch : cw), (int) Math.ceil(vertical ? cw : ch));
+    }
+
+    @Override
+    protected void onDraw(Canvas canvas) {
+        int w = getWidth();
+        int h = getHeight();
+        if (Color.alpha(bgPaint.getColor()) > 0) {
+            canvas.drawRoundRect(0f, 0f, w, h, corner, corner, bgPaint);
+        }
+        if (stroke > 0f && Color.alpha(strokePaint.getColor()) > 0) {
+            float s = stroke / 2f;
+            canvas.drawRoundRect(s, s, w - s, h - s, corner, corner, strokePaint);
+        }
+        float cw = contentW();
+        float ch = contentH();
+        canvas.save();
+        canvas.translate(w / 2f, h / 2f);
+        canvas.rotate(rotation);
+        canvas.translate(-cw / 2f, -ch / 2f);
+        float x = 0f;
+        if (showDot) {
+            float r = dotR * (1f + 0.5f * pulse);
+            canvas.drawCircle(dotR * GROW, ch / 2f, r, dotPaint);
+            x = dotR * 2f * GROW + (text.isEmpty() ? 0f : dotR);
+        }
+        if (!text.isEmpty()) {
+            Paint.FontMetrics fm = textPaint.getFontMetrics();
+            float baseline = ch / 2f - (fm.ascent + fm.descent) / 2f;
+            canvas.drawText(text, x, baseline, textPaint);
+        }
+        canvas.restore();
+    }
+
+    /** A short pulse of the dot, like a notification blip. */
+    void blip(int count, int ms) {
+        if (!showDot || count <= 0) return;
+        if (anim != null) anim.cancel();
+        anim = ValueAnimator.ofFloat(0f, 1f);
+        anim.setDuration(Math.max(80, ms) / 2L);
+        anim.setRepeatMode(ValueAnimator.REVERSE);
+        anim.setRepeatCount(count * 2 - 1);
+        anim.addUpdateListener(a -> {
+            pulse = (Float) a.getAnimatedValue();
+            invalidate();
+        });
+        anim.start();
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        if (anim != null) anim.cancel();
+        super.onDetachedFromWindow();
+    }
+}

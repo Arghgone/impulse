@@ -25,18 +25,20 @@ Every check turns the screenshot score (porn + hentai + 0.5 x sexy, highest crop
 | under 0.3 | -5 | |
 | black or failed screenshot | 0 | |
 
-The meter also loses 2 points a minute on the clock, screen on or off, and survives screen-off, lock and Home.
+The meter survives screen-off, lock and Home. It does NOT decay while the screen is on (only checks move it); while the screen is off or locked it loses 10 points a minute (`decayPerMinScreenOn` = 0, `decayPerMinScreenOff` = 10).
 
 | Meter reaches or exceeds | Happens (once per climb; re-arms 10 points lower) |
 |---|---|
-| 50 | overlay text appears (clears at 20 or below) |
+| 50 | overlay text appears |
 | 65 | warn 1: stronger text |
-| 80 | warn 2: Home (only when armed) |
-| 95 | lock: Home + screen lock, re-locked on wake (only when armed), never during a call |
+| 80 | warn 2: Home (only when armed), at least 10 s after warn 1 (`gapWarn2Sec`) |
+| 95 | lock: Home + screen lock, re-locked on wake (only when armed), never during a call, at least 15 s after warn 2 (`gapLockSec`) |
 
 Lock length 5 min, then 10, 20, 40 for repeats within 24 h. After a lock the meter goes to 20.
 
-Check rate by meter: 0 = every 60 s, 1-29 = 15 s, 30-64 = 5 s, 65 and up = 30 s (the grace period between warnings).
+Check rate by meter: 0 = every 60 s, 1-29 = 15 s, 30 and up = 5 s. The grace time before warn 2 and the lock now comes from the minimum gaps above, not from slow checks.
+**Overlay:** it hides after 3 unflagged checks in a row (score under 0.5, `overlayClearChecks` / `overlayClearBelow`) once it has been showing at least 10 s (`overlayMinShowSec`), or when the meter falls to 20. If a flagged check (0.5+) arrives while the meter is still high, it comes straight back. It no longer blinks at each check (`hideOverlayForCapture` = false).
+
 Nothing runs while the screen is off or locked. A second failed or black screenshot in a row shows the overlay
 (text `textBlank`) every check until a readable frame arrives (checks every 5 s meanwhile).
 
@@ -55,16 +57,43 @@ Custom font: push a font as `font.ttf` into the same folder, then `reload`.
 
 Keys (JSON key = name):
 - Texts: textOverlay, textWarn1, textWarn2, textBlank   (in the file use \n for a new line)
-- Look: opacity (0-1), sizeOverlay / sizeWarn1 / sizeWarn2 (sp), textColor, bgColor, colOverlay / colWarn1 / colWarn2 / colBlank
-  (border colours, "#RRGGBB" or "#AARRGGBB"), cornerDp, paddingDp, posYdp, gravity (top | center | bottom)
+- Look: opacity (0-1), sizeOverlay / sizeWarn1 / sizeWarn2 (sp), textColor, bgColor, cornerDp, paddingDp, strokeDp (border width, 0 = none),
+  colOverlay / colWarn1 / colWarn2 / colBlank (border colours, only used when strokeDp > 0). Colours are "#RRGGBB" or "#AARRGGBB".
+- Placement: edge (right | left | top | bottom), insetDp (distance in from the edge), posYdp (position along a left/right edge, from the top),
+  posXdp (along a top/bottom edge, from the left), textRotation (auto | 0 | 90 | -90), maxLengthDp (longer text is cut with ...),
+  landscapeEdge (same | right | left | top | bottom) and landscapePosDp (-1 = same) for when the phone is sideways
+- Dots (the "blip"): dotDp (size), dotOverlay / dotWarn1 / dotWarn2 / dotBlank (true/false), dotColOverlay / dotColWarn1 / dotColWarn2 / dotColBlank,
+  blipCount (pulses when it appears or changes, 0 = none), blipMs
+- Empty text: use the value @empty, e.g. `--arg textWarn1 --extra value:s:@empty` (a dot with no text)
 - Score bands: thrClean thrMid thrHigh thrTop, dClean dMid dHigh dTop, capMid capHigh capTop
-- Ladder: tOverlay tWarn1 tWarn2 tLock, rearmDrop, overlayClearAt, decayPerMin
+- Ladder: tOverlay tWarn1 tWarn2 tLock, rearmDrop, overlayClearAt, gapWarn2Sec, gapLockSec
+- Decay: decayPerMinScreenOn, decayPerMinScreenOff
+- Overlay clearing: overlayClearChecks, overlayClearBelow, overlayMinShowSec, hideOverlayForCapture
 - Rates (seconds): rateCalm rateLow rateMid rateTop, zoneLowMax, zoneMidMax, minIntervalSec
 - Lock: armed, lockMinutes (list), lockWindowHours, postLockMeter
 - failChecksForOverlay (default 2)
 
 Other commands (`--method`): status, reload, reset (meter 0, lockout cleared), unlock (clear a running lockout),
 pause, resume, simulate.
+
+## 3b. Putting the overlay on top of the side strip (small black text, dots for warnings)
+The overlay is one small view that sits on a screen edge. Text is drawn rotated along the edge (not stacked letters) and the view is
+measured after rotation, so nothing is clipped. Warnings use a drawn dot that you can size and colour; it pulses ("blips") when it appears or changes.
+Typical setup, one command each (they apply at once):
+    set textColor #FF000000        black text
+    set bgColor #00000000          no background box (transparent)
+    set edge right                 which edge your strip is on (right | left | top | bottom)
+    set posYdp 180                 how far down the strip (dp from the top); change until it sits on the strip
+    set insetDp 0                  move in from the edge
+    set sizeOverlay 10             text size (sp); maxLengthDp cuts long text
+    set opacity 0.6
+    set textWarn1 @empty           dot only for warn 1
+    set textWarn2 @empty           dot only for warn 2
+    set dotDp 8                    dot size
+    set blipCount 2                0 = no pulse
+With the phone sideways the overlay is placed again; give it its own spot with landscapeEdge / landscapePosDp.
+Black text is only readable on the light strip. If part of the text sticks out onto a dark app, it disappears there: shorten the text or lower maxLengthDp / sizeOverlay.
+If the strip is drawn above the overlay by the phone, the text hides behind it: tell me and we will try another window type.
 
 ## 4. Test with no adult content
 Fake scores, one per check, no screenshot. Keep the phone unlocked with the screen on:
@@ -90,3 +119,15 @@ It uses the logged scores and times, so it cannot know how a different setting w
 
 ## 7. Turn off / remove
 Settings > Accessibility > off, or `--method pause`, or `adb uninstall com.dnslock.monitor` (pull your files first).
+
+## 8. Updating a phone that already has a config.json
+New keys fall back to their defaults automatically, but values already stored in your config.json win over new defaults.
+After installing this build, run once (or delete config.json to regenerate every default):
+    adb shell "content call --uri content://com.dnslock.monitor.control --method set --arg rateTop --extra value:s:5"
+    adb shell "rm /sdcard/Android/data/com.dnslock.monitor/files/config.json"      (alternative: regenerates all defaults, loses your edits)
+The old `decayPerMin` key is ignored.
+
+Things you can try without any rebuild, on the old build too:
+    set thrClean 0.5      frames under 0.5 all drain the meter (no dead band at 0.3 to 0.5)
+    set overlayClearAt 40 overlay clears sooner by meter alone
+    set decayPerMin 6     (old build only) gentler clock decay while the screen is on

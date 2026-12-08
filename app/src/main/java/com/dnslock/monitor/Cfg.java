@@ -25,17 +25,31 @@ final class Cfg {
 
     // ---- texts ----
     String textOverlay = "Astagfirullah";
-    String textWarn1 = "Astagfirullah\nPlease step away";
-    String textWarn2 = "Astagfirullah\nReturning to home";
-    String textBlank = "Astagfirullah";
+    String textWarn1 = "";            // empty = dot only (set to a word to show both)
+    String textWarn2 = "";
+    String textBlank = "";
 
     // ---- look ----
-    float opacity = 0.95f;
-    float sizeOverlay = 14f, sizeWarn1 = 16f, sizeWarn2 = 18f;   // sp
-    int textColor = 0xFFFFFFFF, bgColor = 0xE6202020;
+    float opacity = 0.9f;
+    float sizeOverlay = 10f, sizeWarn1 = 10f, sizeWarn2 = 10f;   // sp
+    int textColor = 0xFF000000, bgColor = 0x00000000;   // black text, no background
     int colOverlay = 0xFFFFAA00, colWarn1 = 0xFFFF6A00, colWarn2 = 0xFFE64646, colBlank = 0xFF888888;   // border colours
-    float cornerDp = 14f, paddingDp = 10f, posYdp = 56f;
-    String gravity = "top";           // top | center | bottom
+    float cornerDp = 0f, paddingDp = 2f;
+    // placement: the overlay sits on one screen edge, e.g. on top of the quick sidebar strip
+    String edge = "right";            // right | left | top | bottom
+    float insetDp = 0f;               // distance in from that edge
+    float posYdp = 180f;              // position along a left/right edge, measured from the top
+    float posXdp = 0f;                // position along a top/bottom edge, measured from the left
+    String textRotation = "auto";     // auto | 0 | 90 | -90 (auto: vertical on left/right edges, flat on top/bottom)
+    String landscapeEdge = "same";    // when the phone is sideways: same | right | left | top | bottom
+    float landscapePosDp = -1f;       // when sideways: position along the edge, -1 = same as portrait
+    float maxLengthDp = 140f;         // longer text is cut with ...
+    float strokeDp = 0f;              // border width, 0 = none (border colour = colOverlay / colWarn1 / ...)
+    // dot ("blip") instead of or next to the text
+    float dotDp = 8f;
+    boolean dotOverlay = false, dotWarn1 = true, dotWarn2 = true, dotBlank = true;
+    int dotColOverlay = 0xFFFFAA00, dotColWarn1 = 0xFFFF8C00, dotColWarn2 = 0xFFE53935, dotColBlank = 0xFF9E9E9E;
+    int blipCount = 2, blipMs = 300;  // pulses when the overlay appears or changes (0 = no pulse)
 
     // ---- score bands ----
     float thrClean = 0.3f, thrMid = 0.5f, thrHigh = 0.7f, thrTop = 0.9f;
@@ -46,10 +60,17 @@ final class Cfg {
     float tOverlay = 50f, tWarn1 = 65f, tWarn2 = 80f, tLock = 95f;   // reached or exceeded
     float rearmDrop = 10f;            // a step re-arms when the meter falls this far below it
     float overlayClearAt = 20f;       // overlay disappears at or below this
-    float decayPerMin = 2f;           // meter loss per minute of clock time, screen on or off
+    float decayPerMinScreenOn = 0f;   // meter loss per minute while the screen is on and unlocked
+    float decayPerMinScreenOff = 10f; // meter loss per minute while the screen is off or locked
+    int overlayClearChecks = 3;       // overlay hides after this many unflagged checks in a row ...
+    float overlayClearBelow = 0.5f;   // ... where unflagged means score below this
+    int overlayMinShowSec = 10;       // ... and it has been showing at least this long
+    boolean hideOverlayForCapture = false;   // true = overlay blinks off for a moment at every check (not recommended)
+    int gapWarn2Sec = 10;             // warn 2 fires at least this long after warn 1
+    int gapLockSec = 15;              // lock fires at least this long after warn 2 (your time to step away)
 
     // ---- check rate (seconds) by meter zone ----
-    int rateCalm = 60, rateLow = 15, rateMid = 5, rateTop = 30;
+    int rateCalm = 60, rateLow = 15, rateMid = 5, rateTop = 5;
     float zoneLowMax = 29f, zoneMidMax = 64f;     // meter 0 = calm, up to zoneLowMax = low, up to zoneMidMax = mid, above = top
     int minIntervalSec = 4;
 
@@ -64,7 +85,7 @@ final class Cfg {
     private static final String TAG = "DnsLockMon";
 
     static boolean isColor(String name) {
-        return name.equals("textColor") || name.equals("bgColor") || name.startsWith("col");
+        return name.equals("textColor") || name.equals("bgColor") || name.startsWith("col") || name.startsWith("dotCol");
     }
 
     static Cfg load(File f) {
@@ -158,7 +179,7 @@ final class Cfg {
             } else if (t == int[].class) {
                 j.put(key, new JSONArray(raw));
             } else {
-                j.put(key, raw.replace("\\n", "\n"));
+                j.put(key, raw.equals("@empty") ? "" : raw.replace("\\n", "\n"));
             }
             write(f, j.toString(2));
             return null;

@@ -7,6 +7,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
+import android.content.res.Configuration;
 import android.content.res.AssetFileDescriptor;
 import android.graphics.Bitmap;
 import android.graphics.PixelFormat;
@@ -55,7 +56,9 @@ import java.util.concurrent.Executors;
  * The meter also decays 2 points a minute on the clock and survives screen-off, lock and Home.
  * Steps (reached or exceeded): 50 overlay, 65 warn 1, 80 warn 2 (Home), 95 lock (Home + screen lock).
  * Each step fires once and re-arms when the meter falls 10 below it. The overlay clears at 20 or below.
- * Check rate follows the meter: 0 = 60 s, up to 29 = 15 s, up to 64 = 5 s, above = 30 s.
+ * Check rate follows the meter: 0 = 60 s, up to 29 = 15 s, above = 5 s (all in config.json).
+ * Decay: separate rates for screen on and screen off/locked. Warn 2 and lock also need a minimum time since the previous step.
+ * The overlay hides after a run of unflagged checks (it does not wait for the meter), and comes back at the next flagged check.
  * A second failed or black screenshot in a row shows the overlay until a readable frame arrives.
  * Warn 2 and lock only act when "armed" is true in config.json; otherwise they are logged as WOULD_HOME / WOULD_LOCK.
  */
@@ -104,16 +107,22 @@ public class ScreenWatchService extends AccessibilityService {
     private String lockTimes = "";
     private int failStreak;
     private boolean failOverlay;
+    private long offStart, offAccumMs;     // screen off/locked time since the last check
+    private int cleanRun;                  // unflagged checks in a row
+    private long overlayShownAt;
+    private final long[] firedAt = new long[5];
+    private String lastStyleKey = "";
     private volatile String stateTag = "M0/L0";
     private final ConcurrentLinkedQueue<Float> simQueue = new ConcurrentLinkedQueue<>();
 
     // overlay: small text, never takes touches
     private WindowManager wm;
-    private TextView overlay;
+    private BlipView overlay;
     private WindowManager.LayoutParams overlayLp;
     private boolean overlayWanted;
     private final Runnable hideRunnable = () -> {
         overlayWanted = false;
+        lastStyleKey = "";
         if (overlay != null) overlay.setVisibility(View.GONE);
     };
 
@@ -180,8 +189,10 @@ public class ScreenWatchService extends AccessibilityService {
                 String a = intent.getAction();
                 if (Intent.ACTION_SCREEN_OFF.equals(a)) {
                     main.removeCallbacks(tickRunnable);
+                    if (offStart == 0) offStart = System.currentTimeMillis();
                     exec.execute(() -> closeModel());
                 } else if (Intent.ACTION_SCREEN_ON.equals(a) || Intent.ACTION_USER_PRESENT.equals(a)) {
+                    if (Intent.ACTION_USER_PRESENT.equals(a) || !km.isKeyguardLocked()) endOffInterval();
                     restoreOverlay();
                     if (cfg.armed && inLockout()) {
                         main.postDelayed(() -> lockNow(), 300);
@@ -282,17 +293,17 @@ public class ScreenWatchService extends AccessibilityService {
     private void setupOverlay() {
         try {
             wm = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
-            overlay = new TextView(this);
-            overlay.setGravity(Gravity.CENTER);
+            overlay = new BlipView(this);
             overlay.setVisibility(View.GONE);
             overlayLp = new WindowManager.LayoutParams(
                     WindowManager.LayoutParams.WRAP_CONTENT,
                     WindowManager.LayoutParams.WRAP_CONTENT,
                     WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                            | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                     PixelFormat.TRANSLUCENT);
-            overlayLp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
-            overlayLp.y = dp(56f);
+            overlayLp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+            overlayLp.gravity = Gravity.TOP | Gravity.RIGHT;
             wm.addView(overlay, overlayLp);
         } catch (Exception e) {
             Log.e(TAG, "overlay setup failed", e);
@@ -300,45 +311,90 @@ public class ScreenWatchService extends AccessibilityService {
         }
     }
 
-    private void showStyled(String text, float sizeSp, int accent) {
+    private static boolean isHorizontalEdge(String edge) {
+        return "top".equals(edge) || "bottom".equals(edge);
+    }
+
+    /** Draws the overlay in its configured place. Does nothing if it already looks exactly like this. */
+    private void showStyled(String text, float sizeSp, int border, boolean dot, int dotColor) {
         if (overlay == null) return;
         overlayWanted = true;
         main.removeCallbacks(hideRunnable);
-        overlay.setText(text);
-        overlay.setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp);
-        overlay.setTextColor(cfg.textColor);
-        overlay.setTypeface(typeface);
+        String t = text == null ? "" : text.replace("\n", " ");
+        if (t.isEmpty() && !dot) dot = true;   // never leave it invisible
+        boolean land = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
+        String key = t + "|" + sizeSp + "|" + border + "|" + dot + "|" + dotColor + "|" + land + "|" + cfgStamp;
+        if (key.equals(lastStyleKey) && overlay.getVisibility() == View.VISIBLE) return; // already showing, no redraw
+        boolean changed = !key.equals(lastStyleKey);
+        lastStyleKey = key;
+
+        String edge = cfg.edge == null ? "right" : cfg.edge;
+        float along = isHorizontalEdge(edge) ? cfg.posXdp : cfg.posYdp;
+        if (land) {
+            if (!"same".equals(cfg.landscapeEdge)) {
+                edge = cfg.landscapeEdge;
+                along = isHorizontalEdge(edge) ? cfg.posXdp : cfg.posYdp;
+            }
+            if (cfg.landscapePosDp >= 0f) along = cfg.landscapePosDp;
+        }
+        int rot;
+        if ("auto".equals(cfg.textRotation)) {
+            rot = isHorizontalEdge(edge) ? 0 : -90;
+        } else {
+            try {
+                rot = Integer.parseInt(cfg.textRotation.trim());
+            } catch (Exception e) {
+                rot = 0;
+            }
+        }
+        if (rot != 0 && rot != 90 && rot != -90) rot = 0;
+
+        int inset = dp(cfg.insetDp);
+        int a = dp(along);
+        int g, x, y;
+        switch (edge) {
+            case "left":
+                g = Gravity.TOP | Gravity.LEFT; x = inset; y = a; break;
+            case "top":
+                g = Gravity.TOP | Gravity.LEFT; x = a; y = inset; break;
+            case "bottom":
+                g = Gravity.BOTTOM | Gravity.LEFT; x = a; y = inset; break;
+            default:
+                g = Gravity.TOP | Gravity.RIGHT; x = inset; y = a; break;
+        }
+
+        float sizePx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sizeSp, getResources().getDisplayMetrics());
+        overlay.configure(t, sizePx, cfg.textColor, typeface, dot, dotColor, dp(cfg.dotDp) / 2f, rot,
+                dp(cfg.paddingDp), cfg.bgColor, dp(cfg.cornerDp), border, dp(cfg.strokeDp), dp(cfg.maxLengthDp));
         overlay.setAlpha(cfg.opacity);
-        int pad = dp(cfg.paddingDp);
-        overlay.setPadding(pad * 2, pad, pad * 2, pad);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(cfg.bgColor);
-        bg.setCornerRadius(dp(cfg.cornerDp));
-        bg.setStroke(dp(2f), accent);
-        overlay.setBackground(bg);
-        int g = "center".equals(cfg.gravity) ? Gravity.CENTER
-                : ("bottom".equals(cfg.gravity) ? (Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL)
-                : (Gravity.TOP | Gravity.CENTER_HORIZONTAL));
-        int y = dp(cfg.posYdp);
-        if (overlayLp.gravity != g || overlayLp.y != y) {
+        if (overlayLp.gravity != g || overlayLp.x != x || overlayLp.y != y) {
             overlayLp.gravity = g;
+            overlayLp.x = x;
             overlayLp.y = y;
             try {
                 wm.updateViewLayout(overlay, overlayLp);
             } catch (Exception ignored) {}
         }
         overlay.setVisibility(View.VISIBLE);
+        if (changed && dot && cfg.blipCount > 0) overlay.blip(cfg.blipCount, cfg.blipMs);
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);   // phone rotated: place the overlay again
+        lastStyleKey = "";
+        if (main != null) main.post(this::refreshOverlay);
     }
 
     /** Decides what the overlay shows right now. */
     private void refreshOverlay() {
         if (overlay == null) return;
         if (overlayOn) {
-            if (level >= 3) showStyled(cfg.textWarn2, cfg.sizeWarn2, cfg.colWarn2);
-            else if (level == 2) showStyled(cfg.textWarn1, cfg.sizeWarn1, cfg.colWarn1);
-            else showStyled(cfg.textOverlay, cfg.sizeOverlay, cfg.colOverlay);
+            if (level >= 3) showStyled(cfg.textWarn2, cfg.sizeWarn2, cfg.colWarn2, cfg.dotWarn2, cfg.dotColWarn2);
+            else if (level == 2) showStyled(cfg.textWarn1, cfg.sizeWarn1, cfg.colWarn1, cfg.dotWarn1, cfg.dotColWarn1);
+            else showStyled(cfg.textOverlay, cfg.sizeOverlay, cfg.colOverlay, cfg.dotOverlay, cfg.dotColOverlay);
         } else if (failOverlay) {
-            showStyled(cfg.textBlank, cfg.sizeOverlay, cfg.colBlank);
+            showStyled(cfg.textBlank, cfg.sizeOverlay, cfg.colBlank, cfg.dotBlank, cfg.dotColBlank);
         } else {
             hideRunnable.run();
         }
@@ -445,9 +501,21 @@ public class ScreenWatchService extends AccessibilityService {
             main.postDelayed(tickRunnable, 5_000);
             return;
         }
+        endOffInterval();
         main.postDelayed(tickRunnable, 45_000); // fallback if a capture never returns
-        overlayInvisibleForCapture();
-        main.postDelayed(this::capture, 150);
+        if (cfg.hideOverlayForCapture) {
+            overlayInvisibleForCapture();
+            main.postDelayed(this::capture, 150);
+        } else {
+            capture();
+        }
+    }
+
+    private void endOffInterval() {
+        if (offStart > 0) {
+            offAccumMs += System.currentTimeMillis() - offStart;
+            offStart = 0;
+        }
     }
 
     private void scheduleNext() {
@@ -532,18 +600,27 @@ public class ScreenWatchService extends AccessibilityService {
         restoreOverlay();
         long now = System.currentTimeMillis();
         if (lastTs > 0 && now > lastTs) {
-            meter = Math.max(0f, meter - cfg.decayPerMin * ((now - lastTs) / 60000f));
+            long gap = now - lastTs;
+            long offMs = offAccumMs + (offStart > 0 ? now - offStart : 0);
+            if (gap > 120_000L) offMs = Math.max(offMs, gap - 60_000L); // long gap with no record (restart): count it as off
+            offMs = Math.min(offMs, gap);
+            long onMs = gap - offMs;
+            meter = Math.max(0f, meter - cfg.decayPerMinScreenOff * (offMs / 60000f)
+                    - cfg.decayPerMinScreenOn * (onMs / 60000f));
         }
+        offAccumMs = 0;
+        if (offStart > 0) offStart = now;
         lastTs = now;
         failStreak = 0;
         failOverlay = false;
 
+        cleanRun = s < cfg.overlayClearBelow ? cleanRun + 1 : 0;
         float before = meter;
         meter = bump(meter, s);
         Log.i(TAG, "score=" + f2(s) + " meter " + Math.round(before) + " -> " + Math.round(meter));
         appendMeter(now, s, before, meter);
 
-        evaluate(now);
+        evaluate(now, s);
         saveState();
         refreshOverlay();
         scheduleNext();
@@ -568,16 +645,30 @@ public class ScreenWatchService extends AccessibilityService {
     }
 
     /** Moves the level up or down and fires each step once per climb. */
-    private void evaluate(long now) {
+    private void evaluate(long now, float s) {
         float[] t = {cfg.tOverlay, cfg.tWarn1, cfg.tWarn2, cfg.tLock};
         while (level < 4 && meter >= t[level]) {
-            level++;
+            int next = level + 1;
+            // time between steps does not depend on how fast checks run
+            if (next == 3 && now - firedAt[2] < cfg.gapWarn2Sec * 1000L) break;
+            if (next == 4 && now - firedAt[3] < cfg.gapLockSec * 1000L) break;
+            level = next;
+            firedAt[level] = now;
             if (fire(level, now)) return;
         }
         while (level > 0 && meter <= t[level - 1] - cfg.rearmDrop) level--;
-        if (overlayOn && meter <= cfg.overlayClearAt) {
-            overlayOn = false;
-            logEvent("OVERLAY_OFF", "meter " + Math.round(meter));
+
+        if (overlayOn) {
+            boolean runDone = cleanRun >= cfg.overlayClearChecks
+                    && now - overlayShownAt >= cfg.overlayMinShowSec * 1000L;
+            if (meter <= cfg.overlayClearAt || runDone) {
+                overlayOn = false;
+                logEvent("OVERLAY_OFF", runDone ? "unflagged run" : "meter " + Math.round(meter));
+            }
+        } else if (level >= 1 && s >= cfg.thrMid) {
+            overlayOn = true;                 // flagged again while the meter is still high: show at once
+            overlayShownAt = now;
+            logEvent("OVERLAY_ON", "again, meter " + Math.round(meter));
         }
     }
 
@@ -586,6 +677,7 @@ public class ScreenWatchService extends AccessibilityService {
         switch (lv) {
             case 1:
                 overlayOn = true;
+                overlayShownAt = now;
                 logEvent("OVERLAY_ON", "meter " + Math.round(meter));
                 return false;
             case 2:
