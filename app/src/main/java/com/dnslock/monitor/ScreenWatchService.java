@@ -316,14 +316,14 @@ public class ScreenWatchService extends AccessibilityService {
     }
 
     /** Draws the overlay in its configured place. Does nothing if it already looks exactly like this. */
-    private void showStyled(String text, float sizeSp, int border, boolean dot, int dotColor) {
+    private void showStyled(String text, float sizeSp, int border, boolean dot, int dotColor, boolean breathe) {
         if (overlay == null) return;
         overlayWanted = true;
         main.removeCallbacks(hideRunnable);
         String t = text == null ? "" : text.replace("\n", " ");
         if (t.isEmpty() && !dot) dot = true;   // never leave it invisible
         boolean land = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
-        String key = t + "|" + sizeSp + "|" + border + "|" + dot + "|" + dotColor + "|" + land + "|" + cfgStamp;
+        String key = t + "|" + sizeSp + "|" + border + "|" + dot + "|" + dotColor + "|" + breathe + "|" + land + "|" + cfgStamp;
         if (key.equals(lastStyleKey) && overlay.getVisibility() == View.VISIBLE) return; // already showing, no redraw
         boolean changed = !key.equals(lastStyleKey);
         lastStyleKey = key;
@@ -373,8 +373,9 @@ public class ScreenWatchService extends AccessibilityService {
         overlay.configure(t, sizePx, cfg.textColor, typeface, dot, dotColor, dp(cfg.dotDp) / 2f, rot,
                 dp(cfg.paddingDp), cfg.bgColor, dp(cfg.cornerDp), border, dp(cfg.strokeDp), dp(cfg.maxLengthDp),
                 nudgeX, nudgeY, cfg.shadowColor, dp(cfg.shadowRadiusDp), dp(cfg.shadowDxDp), dp(cfg.shadowDyDp),
-                cfg.shadowPasses);
+                cfg.shadowPasses, cfg.dotReserveSpace);
         overlay.setAlpha(cfg.opacity);
+        overlay.setBreathing(breathe && dot, cfg.breatheMs, cfg.breatheAmount);
         if (overlayLp.gravity != g || overlayLp.x != x || overlayLp.y != y) {
             overlayLp.gravity = g;
             overlayLp.x = x;
@@ -400,11 +401,11 @@ public class ScreenWatchService extends AccessibilityService {
         if (overlayOn) {
             String t2 = cfg.warnKeepsText || cfg.textWarn2.isEmpty() ? cfg.textOverlay : cfg.textWarn2;
             String t1 = cfg.warnKeepsText || cfg.textWarn1.isEmpty() ? cfg.textOverlay : cfg.textWarn1;
-            if (level >= 3) showStyled(t2, cfg.sizeWarn2, cfg.colWarn2, cfg.dotWarn2, cfg.dotColWarn2);
-            else if (level == 2) showStyled(t1, cfg.sizeWarn1, cfg.colWarn1, cfg.dotWarn1, cfg.dotColWarn1);
-            else showStyled(cfg.textOverlay, cfg.sizeOverlay, cfg.colOverlay, cfg.dotOverlay, cfg.dotColOverlay);
+            if (level >= 3) showStyled(t2, cfg.sizeWarn2, cfg.colWarn2, cfg.dotWarn2, cfg.dotColWarn2, true);
+            else if (level == 2) showStyled(t1, cfg.sizeWarn1, cfg.colWarn1, cfg.dotWarn1, cfg.dotColWarn1, true);
+            else showStyled(cfg.textOverlay, cfg.sizeOverlay, cfg.colOverlay, cfg.dotOverlay, cfg.dotColOverlay, false);
         } else if (failOverlay) {
-            showStyled(cfg.textBlank, cfg.sizeOverlay, cfg.colBlank, cfg.dotBlank, cfg.dotColBlank);
+            showStyled(cfg.textBlank, cfg.sizeOverlay, cfg.colBlank, cfg.dotBlank, cfg.dotColBlank, false);
         } else {
             hideRunnable.run();
         }
@@ -466,6 +467,9 @@ public class ScreenWatchService extends AccessibilityService {
             failStreak = 0;
             failOverlay = false;
             lockUntil = 0;
+            lockTimes = "";                      // forget earlier locks: the next lock is the first step again
+            cleanRun = 0;
+            Arrays.fill(firedAt, 0L);
             lastTs = System.currentTimeMillis();
             simQueue.clear();
             saveState();

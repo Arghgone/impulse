@@ -31,8 +31,8 @@ final class Cfg {
     String textBlank = "";
 
     // ---- look ----
-    float opacity = 0.9f;
-    float sizeOverlay = 10f, sizeWarn1 = 10f, sizeWarn2 = 10f;   // sp
+    float opacity = 0.8f;
+    float sizeOverlay = 6.5f, sizeWarn1 = 6.5f, sizeWarn2 = 6.5f;   // sp
     int textColor = 0xFFFFFFFF, bgColor = 0x00000000;   // white text, no background box
     int shadowColor = 0xFF000000;     // black shadow keeps the text readable on light and dark backgrounds
     float shadowRadiusDp = 2.5f;      // 0 = no shadow
@@ -42,7 +42,7 @@ final class Cfg {
     float cornerDp = 0f, paddingDp = 0f;
     // placement: the overlay sits on one screen edge, e.g. on top of the quick sidebar strip
     String edge = "right";            // right | left | top | bottom
-    float insetDp = 0f;               // distance in from that edge. NEGATIVE = slide the drawing toward the edge inside the view
+    float insetDp = -5f;              // distance in from that edge. NEGATIVE = slide the drawing toward the edge inside the view
                                       // (the window itself cannot go past the edge), e.g. -2 or -3 to sit flush
     float posYdp = 250f;              // position along a left/right edge, measured from the top
     float posXdp = 0f;                // position along a top/bottom edge, measured from the left
@@ -52,9 +52,12 @@ final class Cfg {
     float maxLengthDp = 140f;         // longer text is cut with ...
     float strokeDp = 0f;              // border width, 0 = none (border colour = colOverlay / colWarn1 / ...)
     // dot ("blip") instead of or next to the text
-    float dotDp = 8f;
+    float dotDp = 5f;
+    boolean dotReserveSpace = true;   // keep the dot's space even when no dot shows, so the text never moves when a warning appears
     boolean dotOverlay = false, dotWarn1 = true, dotWarn2 = true, dotBlank = true;
     int dotColOverlay = 0xFFFFAA00, dotColWarn1 = 0xFFFF8C00, dotColWarn2 = 0xFFE53935, dotColBlank = 0xFF9E9E9E;
+    int breatheMs = 1800;             // slow pulse of the dot while warn 1 / warn 2 is showing (0 = off)
+    float breatheAmount = 0.25f;      // how much the dot swells and fades (0 to 0.4)
     int blipCount = 2, blipMs = 300;  // pulses when the overlay appears or changes (0 = no pulse)
 
     // ---- score bands ----

@@ -63,7 +63,7 @@ Keys (JSON key = name):
   posXdp (along a top/bottom edge, from the left), textRotation (auto | 0 | 90 | -90), maxLengthDp (longer text is cut with ...),
   landscapeEdge (same | right | left | top | bottom) and landscapePosDp (-1 = same) for when the phone is sideways
 - Dots (the "blip"): dotDp (size), dotOverlay / dotWarn1 / dotWarn2 / dotBlank (true/false), dotColOverlay / dotColWarn1 / dotColWarn2 / dotColBlank,
-  blipCount (pulses when it appears or changes, 0 = none), blipMs
+  blipCount (pulses when it appears or changes, 0 = none), blipMs, breatheMs (slow swell of the dot while warn 1 / warn 2 shows, 0 = off), breatheAmount (0 to 0.4)
 - Empty text: use the value @empty, e.g. `--arg textWarn1 --extra value:s:@empty` (a dot with no text)
 - Score bands: thrClean thrMid thrHigh thrTop, dClean dMid dHigh dTop, capMid capHigh capTop
 - Ladder: tOverlay tWarn1 tWarn2 tLock, rearmDrop, overlayClearAt, gapWarn2Sec, gapLockSec
@@ -73,7 +73,7 @@ Keys (JSON key = name):
 - Lock: armed, lockMinutes (list), lockWindowHours, postLockMeter
 - failChecksForOverlay (default 2)
 
-Other commands (`--method`): status, reload, reset (meter 0, lockout cleared), unlock (clear a running lockout),
+Other commands (`--method`): status, reload, reset (meter 0, overlay off, running lockout cleared AND the 24 h lock history forgotten, so the next lock is 5 min again), unlock (clear a running lockout only),
 pause, resume, simulate.
 
 ## 3b. Overlay on top of the side strip
@@ -91,9 +91,22 @@ Settings (one `set` command each, applies at once):
     set landscapePosDp 50          position when the phone is sideways (landscapeEdge to change the edge, default same)
     set textColor #FFFFFFFF
     set shadowRadiusDp 2.5         0 = no shadow; shadowPasses 1-4 = stronger halo; shadowColor, shadowDxDp, shadowDyDp
-    set dotDp 8                    dot size; dotWarn1 / dotWarn2 true/false; dotColWarn1 / dotColWarn2; blipCount 0 = no pulse
+    set dotDp 5                    dot size; dotReserveSpace true = the dot's space is always kept, so the text never moves when a warning appears; dotWarn1 / dotWarn2 true/false; dotColWarn1 / dotColWarn2; blipCount 0 = no pulse
     set warnKeepsText false        warn 1 / warn 2 use textWarn1 / textWarn2 instead (use `@empty` for a dot only)
 If the phone draws the strip above the overlay, the text hides behind it: tell me and we will try another window type.
+
+## 3c. Control panel (no terminal needed)
+`tools/control_ui.py` is a small local web page that runs all these adb commands for you. Needs Python 3.8+ and adb.
+Windows: double-click `tools/start_control.bat`. Elsewhere: `python tools/control_ui.py` (`--adb C:\path\adb.exe` if adb is not on PATH).
+It opens a page in your browser with:
+- phone connection check, Install / update APK (`adb install -r`), buttons that open the Accessibility settings and the app-info page on the phone,
+  and "Switch accessibility ON/OFF (adb)"
+- Status, Reload, Unlock, Pause, Resume, Reset and Simulate (with presets)
+- toggles, sliders, text boxes, colour picker and dropdowns for the look and placement. Every change goes to the phone as you move it
+  and values are read back from the phone's config.json ("Reload values from phone")
+- Back up / restore config, and copy the logs and captures to your laptop
+It listens only on 127.0.0.1, every request needs a random token created at start, and only the commands above can be run.
+Arming the lock asks for confirmation.
 
 ## 4. Test with no adult content
 Fake scores, one per check, no screenshot. Keep the phone unlocked with the screen on:

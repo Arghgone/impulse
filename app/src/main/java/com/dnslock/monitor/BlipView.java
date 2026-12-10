@@ -28,6 +28,12 @@ final class BlipView extends View {
     private ValueAnimator anim;
     private float nudgeX, nudgeY, shadowR, shadowDx, shadowDy;
     private int shadowPasses = 1;
+    private boolean breatheOn;
+    private int breatheMs;
+    private float breatheAmt, breathe;
+    private ValueAnimator breatheAnim;
+    private int dotColorValue = Color.WHITE;
+    private boolean reserve = true;   // keep the dot's space even when no dot is shown, so the text never shifts
 
     BlipView(Context c) {
         super(c);
@@ -38,11 +44,13 @@ final class BlipView extends View {
                    float dotRadiusPx, int rotationDeg, float padPx, int bgColor, float cornerPx,
                    int strokeColor, float strokePx, float maxLenPx,
                    float nudgeXpx, float nudgeYpx, int shadowColor, float shadowRadiusPx,
-                   float shadowDxPx, float shadowDyPx, int passes) {
+                   float shadowDxPx, float shadowDyPx, int passes, boolean reserveDot) {
+        reserve = reserveDot;
         textPaint.setTextSize(textSizePx);
         textPaint.setColor(textColor);
         if (tf != null) textPaint.setTypeface(tf);
         dotPaint.setColor(dotColor);
+        dotColorValue = dotColor;
         bgPaint.setColor(bgColor);
         strokePaint.setColor(strokeColor);
         strokePaint.setStrokeWidth(strokePx);
@@ -65,7 +73,7 @@ final class BlipView extends View {
             textPaint.clearShadowLayer();
             dotPaint.clearShadowLayer();
         }
-        float dotRoom = dot ? dotR * 2f * GROW + dotR : 0f;
+        float dotRoom = (dot || reserve) ? dotR * 2f * GROW + dotR : 0f;
         text = fit(t == null ? "" : t, maxLenPx > 0 ? maxLenPx - dotRoom : 0f);
         requestLayout();
         invalidate();
@@ -81,15 +89,16 @@ final class BlipView extends View {
 
     private float contentW() {
         float tw = text.isEmpty() ? 0f : textPaint.measureText(text);
-        float dw = showDot ? dotR * 2f * GROW : 0f;
-        float gap = (showDot && tw > 0f) ? dotR : 0f;
+        boolean slot = showDot || reserve;
+        float dw = slot ? dotR * 2f * GROW : 0f;
+        float gap = (slot && tw > 0f) ? dotR : 0f;
         return dw + gap + tw;
     }
 
     private float contentH() {
         Paint.FontMetrics fm = textPaint.getFontMetrics();
         float th = text.isEmpty() ? 0f : (fm.descent - fm.ascent);
-        float dh = showDot ? dotR * 2f * GROW : 0f;
+        float dh = (showDot || reserve) ? dotR * 2f * GROW : 0f;
         return Math.max(th, dh);
     }
 
@@ -120,9 +129,12 @@ final class BlipView extends View {
         canvas.rotate(rotation);
         canvas.translate(-cw / 2f, -ch / 2f);
         float x = 0f;
-        if (showDot) {
-            float r = dotR * (1f + 0.5f * pulse);
-            canvas.drawCircle(dotR * GROW, ch / 2f, r, dotPaint);
+        if (showDot || reserve) {
+            if (showDot) {
+                float r = Math.min(dotR * GROW, dotR * (1f + 0.5f * pulse + breatheAmt * breathe));
+                dotPaint.setAlpha(Math.round(Color.alpha(dotColorValue) * (1f - 0.3f * breathe)));
+                canvas.drawCircle(dotR * GROW, ch / 2f, r, dotPaint);
+            }
             x = dotR * 2f * GROW + (text.isEmpty() ? 0f : dotR);
         }
         if (!text.isEmpty()) {
@@ -149,8 +161,62 @@ final class BlipView extends View {
         anim.start();
     }
 
+    /** Slow, gentle swell of the dot while a warning is showing. The text does not move (the dot's slot is reserved). */
+    void setBreathing(boolean on, int periodMs, float amount) {
+        breatheOn = on && periodMs > 0 && amount > 0f;
+        breatheMs = periodMs;
+        breatheAmt = Math.min(0.4f, Math.max(0f, amount));
+        if (breatheAnim != null) {
+            breatheAnim.cancel();
+            breatheAnim = null;
+        }
+        updateBreathing();
+    }
+
+    private void updateBreathing() {
+        boolean run = breatheOn && showDot && getVisibility() == VISIBLE && isAttachedToWindow();
+        if (run) {
+            if (breatheAnim == null) {
+                breatheAnim = ValueAnimator.ofFloat(0f, 1f);
+                breatheAnim.setDuration(Math.max(300, breatheMs) / 2L);
+                breatheAnim.setRepeatMode(ValueAnimator.REVERSE);
+                breatheAnim.setRepeatCount(ValueAnimator.INFINITE);
+                breatheAnim.addUpdateListener(a -> {
+                    breathe = (Float) a.getAnimatedValue();
+                    invalidate();
+                });
+                breatheAnim.start();
+            }
+        } else {
+            if (breatheAnim != null) {
+                breatheAnim.cancel();
+                breatheAnim = null;
+            }
+            if (breathe != 0f) {
+                breathe = 0f;
+                invalidate();
+            }
+        }
+    }
+
+    @Override
+    protected void onVisibilityChanged(View changedView, int visibility) {
+        super.onVisibilityChanged(changedView, visibility);
+        updateBreathing();   // stops the animation while hidden: no cost when nothing is shown
+    }
+
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        updateBreathing();
+    }
+
     @Override
     protected void onDetachedFromWindow() {
+        if (breatheAnim != null) {
+            breatheAnim.cancel();
+            breatheAnim = null;
+        }
         if (anim != null) anim.cancel();
         super.onDetachedFromWindow();
     }
